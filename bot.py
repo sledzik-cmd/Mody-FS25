@@ -4,7 +4,7 @@ import requests
 from bs4 import BeautifulSoup
 
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK")
-URL = "https://farming-simulator.com"
+URL = "https://farming-simulator.com" + "mods.php?lang=pl&country=pl&title=fs2025&filter=latest"
 PLIK_HISTORIA = "wyslane.txt"
 
 def pobierz_wyslane():
