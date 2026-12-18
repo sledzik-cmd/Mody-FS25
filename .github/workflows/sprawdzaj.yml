@@ -1,0 +1,29 @@
+name: ModHub FS25 Bot
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests beautifulsoup4
+      - name: Sprawdź ModHub
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: python bot.py
+      - name: Zapisz historię
+        run: |
+          git config user.name "ModHub Bot"
+          git config user.email "bot@https://github.com"
+          git add wyslane.txt || true
+          git commit -m "Aktualizacja listy" || exit 0
+          git push
