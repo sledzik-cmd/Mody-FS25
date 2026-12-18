@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import time
 import requests
 from bs4 import BeautifulSoup
@@ -68,30 +69,22 @@ def sprawdz():
             tekst_p = p_tag.get_text(" ", strip=True)
             autor = tekst_p.split("Autor:", 1)[1].strip() if "Autor:" in tekst_p else tekst_p
 
-        # 1. Szukamy dowolnego obrazka bezpośrednio w kodzie HTML kafelka (src, data-src, style, itp.)
-        zdjecie = ""
-        znalezione = re.findall(r'(?:src|data-src|url)\s*=\s*["\']([^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']', str(mod), re.IGNORECASE)
-        if not znalezione:
-            znalezione = re.findall(r'url\(([^)]+\.(?:jpg|jpeg|png|webp)[^)]*)\)', str(mod), re.IGNORECASE)
-            
-        for z in znalezione:
-            if "blank" not in z.lower() and "data:image" not in z.lower():
-                zdjecie = napraw_link(z)
-                break
-
-        # 2. Jeśli w kafelku nie było, wchodzimy na podstronę moda w tej samej sesji i bierzemy największe zdjęcie
-        if not zdjecie:
-            r_mod = sesja.get(pelny_link, timeout=15)
-            wszystkie = re.findall(r'["\']([^"\']+?\.(?:jpg|jpeg|png|webp)(?:\?[^"\']*)?)["\']', r_mod.text, re.IGNORECASE)
-            for w in wszystkie:
-                w_low = w.lower()
-                if any(x in w_low for x in ["logo", "flag", "social", "footer", "header", "star", "button", "close", "arrow"]):
-                    continue
-                if "screenshot" in w_low or "icon_" in w_low or "mods" in w_low:
-                    zdjecie = napraw_link(w)
+        # Budujemy pewny link do dużego zdjęcia (screenshot0 lub iconBig)
+        katalog_id = mod_id.zfill(8)
+        zdjecie_url = f"https://giants-software.com{katalog_id}/screenshot0.jpg"
+        
+        # Pobieramy zdjęcie do pamięci (wtedy blokada hotlinkowania GIANTS nas nie dotyczy)
+        plik_obrazka = None
+        for nazwa_pliku in ["screenshot0.jpg", "iconBig.jpg"]:
+            test_url = f"https://giants-software.com{katalog_id}/{nazwa_pliku}"
+            try:
+                img_resp = sesja.get(test_url, timeout=10)
+                if img_resp.status_code == 200 and len(img_resp.content) > 1000:
+                    plik_obrazka = img_resp.content
+                    print(f"Pobrano obrazek: {test_url}")
                     break
-
-        print(f"Mod {mod_id} -> zdjęcie: {zdjecie}")
+            except Exception:
+                pass
 
         embed = {
             "title": f"🚜 Nowy mod FS25: {tytul}",
@@ -99,10 +92,14 @@ def sprawdz():
             "color": 5763719,
             "fields": [{"name": "Autor", "value": autor, "inline": True}]
         }
-        if zdjecie:
-            embed["image"] = {"url": zdjecie}
 
-        requests.post(WEBHOOK_URL, json={"embeds": [embed]})
+        if plik_obrazka:
+            embed["image"] = {"url": "attachment://mod.jpg"}
+            files = {"file": ("mod.jpg", plik_obrazka, "image/jpeg")}
+            requests.post(WEBHOOK_URL, data={"payload_json": json.dumps({"embeds": [embed]})}, files=files)
+        else:
+            requests.post(WEBHOOK_URL, json={"embeds": [embed]})
+
         time.sleep(2)
 
     if nowe_id:
