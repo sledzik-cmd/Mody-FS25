@@ -33,7 +33,7 @@ def sprawdz():
     for mod in reversed(mody):
         link_tag = mod.select_one("a.mod-item__img") or mod.select_one("a")
         tytul_tag = mod.select_one("h4")
-        autor_tag = mod.select_one(".mod-item__author")
+        autor_tag = tytul_tag.find_next("p") or mod.select_one(".mod-item__content p")
         img_tag = mod.select_one("img")
 
         if not link_tag or not tytul_tag:
