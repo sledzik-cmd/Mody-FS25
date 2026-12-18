@@ -25,39 +25,20 @@ def pobierz_wyslane():
     with open(PLIK_HISTORIA, "r", encoding="utf-8") as f:
         return set(line.strip() for line in f if line.strip())
 
-def pobierz_szczegoly(pelny_link, headers):
-    try:
-        r = requests.get(pelny_link, headers=headers, timeout=15)
-        soup = BeautifulSoup(r.text, "html.parser")
-        
-        # 1. Szukanie prawdziwego screena z moda (pomijamy ogólne logo FS25)
-        duze_zdjecie = ""
-        for img in soup.select("img"):
-            src = napraw_link(img.get("src", ""))
-            if "/mods/" in src or "modHub" in src or "screenshot" in src:
-                if "icon" not in src and "logo" not in src:
-                    duze_zdjecie = src
-                    break
-        
-        if not duze_zdjecie:
-            og_img = soup.select_one('meta[property="og:image"]')
-            if og_img and og_img.get("content"):
-                duze_zdjecie = napraw_link(og_img["content"])
-        
-        # 2. Szukanie autora na podstronie moda
-        autor = "Nieznany"
-        for el in soup.select(".table-cell, .mod-info__item, tr, p, div"):
-            tekst = el.get_text(" ", strip=True)
-            if tekst.startswith("Autor:") or tekst.startswith("Author:"):
-                czysty_autor = tekst.split(":", 1)[1].strip()
-                if czysty_autor and len(czysty_autor) < 60:
-                    autor = czysty_autor
-                    break
-                    
-        return autor, duze_zdjecie
-    except Exception as e:
-        print("Błąd szczegółów:", e)
-        return "Nieznany", ""
+def najlepsze_zdjecie(src_kafelka, headers):
+    podstawowe = napraw_link(src_kafelka)
+    if not podstawowe:
+        return ""
+    # Próba pobrania dużego zrzutu ekranu z galerii moda zamiast małej ikony
+    if "icon_" in podstawowe:
+        duze = podstawowe.replace("icon_", "screenshot0_")
+        try:
+            test = requests.head(duze, headers=headers, timeout=5)
+            if test.status_code == 200:
+                return duze
+        except Exception:
+            pass
+    return podstawowe
 
 def sprawdz():
     wyslane = pobierz_wyslane()
@@ -93,18 +74,18 @@ def sprawdz():
         pelny_link = napraw_link(href)
         tytul = tytul_tag.text.strip()
         
-        # Zapasowy autor z kafelka na liście
-        autor_kafelek = "Nieznany"
+        # Czysta nazwa autora z kafelka
+        autor = "Nieznany"
         p_tag = tytul_tag.find_next("p")
-        if p_tag and "Autor:" in p_tag.text:
-            autor_kafelek = p_tag.text.split("Autor:", 1)[1].strip()
+        if p_tag:
+            tekst_p = p_tag.get_text(" ", strip=True)
+            autor = tekst_p.split("Autor:", 1)[1].strip() if "Autor:" in tekst_p else tekst_p
 
-        autor, duze_zdjecie = pobierz_szczegoly(pelny_link, headers)
-        if autor == "Nieznany" and autor_kafelek != "Nieznany":
-            autor = autor_kafelek
-        
-        if not duze_zdjecie and img_tag:
-            duze_zdjecie = napraw_link(img_tag.get("src", ""))
+        # Ładne zdjęcie (duży screen jeśli istnieje, w przeciwnym razie pewny obrazek z kafelka)
+        zdjecie = ""
+        if img_tag:
+            src = img_tag.get("data-src") or img_tag.get("src") or ""
+            zdjecie = najlepsze_zdjecie(src, headers)
 
         embed = {
             "title": f"🚜 Nowy mod FS25: {tytul}",
@@ -112,8 +93,8 @@ def sprawdz():
             "color": 5763719,
             "fields": [{"name": "Autor", "value": autor, "inline": True}]
         }
-        if duze_zdjecie:
-            embed["image"] = {"url": duze_zdjecie}
+        if zdjecie:
+            embed["image"] = {"url": zdjecie}
 
         requests.post(WEBHOOK_URL, json={"embeds": [embed]})
         time.sleep(2)
