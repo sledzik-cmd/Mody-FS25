@@ -4,10 +4,20 @@ import requests
 from bs4 import BeautifulSoup
 
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK")
-DOMENA = "https://farming-simulator.com"
+DOMENA = "https://www." + "farming-simulator.com"
 SCIEZKA = "/mods.php?lang=pl&country=pl&title=fs2025&filter=latest"
 URL = DOMENA + SCIEZKA
 PLIK_HISTORIA = "wyslane.txt"
+
+def napraw_link(link):
+    if not link:
+        return ""
+    link = link.strip()
+    if link.startswith("//"):
+        return "https:" + link
+    if not link.startswith("http"):
+        return DOMENA + "/" + link.lstrip("/")
+    return link
 
 def pobierz_wyslane():
     if not os.path.exists(PLIK_HISTORIA):
@@ -20,11 +30,9 @@ def pobierz_szczegoly(pelny_link, headers):
         r = requests.get(pelny_link, headers=headers, timeout=15)
         soup = BeautifulSoup(r.text, "html.parser")
         
-        # Duże główne zdjęcie (og:image)
         og_img = soup.select_one('meta[property="og:image"]')
-        duze_zdjecie = og_img["content"] if og_img and og_img.get("content") else ""
+        duze_zdjecie = napraw_link(og_img["content"]) if og_img and og_img.get("content") else ""
         
-        # Szukanie autora w tabeli informacji na podstronie moda
         autor = "Nieznany"
         for row in soup.select(".table-cell, .mod-info__item, tr"):
             tekst = row.get_text(" ", strip=True)
@@ -34,10 +42,15 @@ def pobierz_szczegoly(pelny_link, headers):
                     autor = czesci[1].strip()
                     break
         return autor, duze_zdjecie
-    except Exception:
+    except Exception as e:
+        print("Błąd szczegółów:", e)
         return "Nieznany", ""
 
 def sprawdz():
+    if not WEBHOOK_URL:
+        print("BŁĄD: Brak zapisanego DISCORD_WEBHOOK w Secrets!")
+        return
+
     wyslane = pobierz_wyslane()
     pierwszy_raz = len(wyslane) == 0
     headers = {
@@ -68,16 +81,12 @@ def sprawdz():
         if pierwszy_raz:
             continue
 
-        pelny_link = DOMENA + "/" + href.lstrip("/")
+        pelny_link = napraw_link(href)
         tytul = tytul_tag.text.strip()
-        
-        # Pobieramy duże zdjęcie i autora z podstrony moda
         autor, duze_zdjecie = pobierz_szczegoly(pelny_link, headers)
         
-        # Zapasowe zdjęcie z kafelka, gdyby og:image nie zadziałało
         if not duze_zdjecie and img_tag:
-            src = img_tag.get("src", "")
-            duze_zdjecie = src if src.startswith("http") else DOMENA + "/" + src.lstrip("/")
+            duze_zdjecie = napraw_link(img_tag.get("src", ""))
 
         embed = {
             "title": f"🚜 Nowy mod FS25: {tytul}",
@@ -88,13 +97,23 @@ def sprawdz():
         if duze_zdjecie:
             embed["image"] = {"url": duze_zdjecie}
 
-        requests.post(WEBHOOK_URL, json={"embeds": [embed]})
+        resp = requests.post(WEBHOOK_URL, json={"embeds": [embed]})
+        print("Status Discorda:", resp.status_code, resp.text)
+        
+        # Jeśli Discord odrzucił obrazek, wyślij bez obrazka
+        if resp.status_code >= 400 and "image" in embed:
+            del embed["image"]
+            resp2 = requests.post(WEBHOOK_URL, json={"embeds": [embed]})
+            print("Ponowna wysyłka bez obrazka:", resp2.status_code)
+
         time.sleep(2)
 
     if nowe_id:
         with open(PLIK_HISTORIA, "a", encoding="utf-8") as f:
             for mid in nowe_id:
                 f.write(mid + "\n")
+    else:
+        print("Brak nowych modów do wysłania (usuń ostatnią linijkę z wyslane.txt, aby przetestować).")
 
 if __name__ == "__main__":
     sprawdz()
