@@ -11,16 +11,6 @@ SCIEZKA = "/mods.php?lang=pl&country=pl&title=fs2025&filter=latest"
 URL = DOMENA + SCIEZKA
 PLIK_HISTORIA = "wyslane.txt"
 
-def napraw_link(link):
-    if not link:
-        return ""
-    link = link.strip().strip("'\"")
-    if link.startswith("//"):
-        return "https:" + link
-    if not link.startswith("http"):
-        return DOMENA + "/" + link.lstrip("/")
-    return link
-
 def pobierz_wyslane():
     if not os.path.exists(PLIK_HISTORIA):
         return set()
@@ -69,22 +59,26 @@ def sprawdz():
             tekst_p = p_tag.get_text(" ", strip=True)
             autor = tekst_p.split("Autor:", 1)[1].strip() if "Autor:" in tekst_p else tekst_p
 
-        # Budujemy pewny link do dużego zdjęcia (screenshot0 lub iconBig)
-        katalog_id = mod_id.zfill(8)
-        zdjecie_url = f"https://giants-software.com{katalog_id}/screenshot0.jpg"
+        # Pobieramy podstronę moda i wyciągamy dokładny adres obrazka (z modHub/storage/...)
+        r_mod = sesja.get(pelny_link, timeout=15)
+        wszystkie = re.findall(r'https?://[^"\'\s<>]+?modHub/storage/[^"\'\s<>]+?\.(?:jpg|jpeg|png|webp)', r_mod.text, re.IGNORECASE)
         
-        # Pobieramy zdjęcie do pamięci (wtedy blokada hotlinkowania GIANTS nas nie dotyczy)
         plik_obrazka = None
-        for nazwa_pliku in ["screenshot0.jpg", "iconBig.jpg"]:
-            test_url = f"https://giants-software.com{katalog_id}/{nazwa_pliku}"
+        if wszystkie:
+            # Preferujemy duży zrzut ekranu (screenshot0), jeśli jest na liście, w przeciwnym razie pierwszy obrazek (iconBig)
+            wybrany_url = wszystkie[0]
+            for u in wszystkie:
+                if "screenshot0" in u.lower():
+                    wybrany_url = u
+                    break
+            
+            print("Pobieram obrazek:", wybrany_url)
             try:
-                img_resp = sesja.get(test_url, timeout=10)
+                img_resp = sesja.get(wybrany_url, timeout=10)
                 if img_resp.status_code == 200 and len(img_resp.content) > 1000:
                     plik_obrazka = img_resp.content
-                    print(f"Pobrano obrazek: {test_url}")
-                    break
-            except Exception:
-                pass
+            except Exception as e:
+                print("Błąd pobierania pliku:", e)
 
         embed = {
             "title": f"🚜 Nowy mod FS25: {tytul}",
