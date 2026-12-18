@@ -30,27 +30,36 @@ def pobierz_szczegoly(pelny_link, headers):
         r = requests.get(pelny_link, headers=headers, timeout=15)
         soup = BeautifulSoup(r.text, "html.parser")
         
-        og_img = soup.select_one('meta[property="og:image"]')
-        duze_zdjecie = napraw_link(og_img["content"]) if og_img and og_img.get("content") else ""
-        
-        autor = "Nieznany"
-        for row in soup.select(".table-cell, .mod-info__item, tr"):
-            tekst = row.get_text(" ", strip=True)
-            if "Autor" in tekst or "Author" in tekst:
-                czesci = tekst.split(":", 1)
-                if len(czesci) > 1 and czesci[1].strip():
-                    autor = czesci[1].strip()
+        # 1. Szukanie prawdziwego screena z moda (pomijamy ogólne logo FS25)
+        duze_zdjecie = ""
+        for img in soup.select("img"):
+            src = napraw_link(img.get("src", ""))
+            if "/mods/" in src or "modHub" in src or "screenshot" in src:
+                if "icon" not in src and "logo" not in src:
+                    duze_zdjecie = src
                     break
+        
+        if not duze_zdjecie:
+            og_img = soup.select_one('meta[property="og:image"]')
+            if og_img and og_img.get("content"):
+                duze_zdjecie = napraw_link(og_img["content"])
+        
+        # 2. Szukanie autora na podstronie moda
+        autor = "Nieznany"
+        for el in soup.select(".table-cell, .mod-info__item, tr, p, div"):
+            tekst = el.get_text(" ", strip=True)
+            if tekst.startswith("Autor:") or tekst.startswith("Author:"):
+                czysty_autor = tekst.split(":", 1)[1].strip()
+                if czysty_autor and len(czysty_autor) < 60:
+                    autor = czysty_autor
+                    break
+                    
         return autor, duze_zdjecie
     except Exception as e:
         print("Błąd szczegółów:", e)
         return "Nieznany", ""
 
 def sprawdz():
-    if not WEBHOOK_URL:
-        print("BŁĄD: Brak zapisanego DISCORD_WEBHOOK w Secrets!")
-        return
-
     wyslane = pobierz_wyslane()
     pierwszy_raz = len(wyslane) == 0
     headers = {
@@ -64,7 +73,7 @@ def sprawdz():
     nowe_id = []
 
     for mod in reversed(mody):
-        link_tag = mod.select_one("a.mod-item__img") or mod.select_one("a")
+        link_tag = mod.select_one("a[href*='mod_id=']") or mod.select_one("a")
         tytul_tag = mod.select_one("h4")
         img_tag = mod.select_one("img")
 
@@ -83,7 +92,16 @@ def sprawdz():
 
         pelny_link = napraw_link(href)
         tytul = tytul_tag.text.strip()
+        
+        # Zapasowy autor z kafelka na liście
+        autor_kafelek = "Nieznany"
+        p_tag = tytul_tag.find_next("p")
+        if p_tag and "Autor:" in p_tag.text:
+            autor_kafelek = p_tag.text.split("Autor:", 1)[1].strip()
+
         autor, duze_zdjecie = pobierz_szczegoly(pelny_link, headers)
+        if autor == "Nieznany" and autor_kafelek != "Nieznany":
+            autor = autor_kafelek
         
         if not duze_zdjecie and img_tag:
             duze_zdjecie = napraw_link(img_tag.get("src", ""))
@@ -97,23 +115,13 @@ def sprawdz():
         if duze_zdjecie:
             embed["image"] = {"url": duze_zdjecie}
 
-        resp = requests.post(WEBHOOK_URL, json={"embeds": [embed]})
-        print("Status Discorda:", resp.status_code, resp.text)
-        
-        # Jeśli Discord odrzucił obrazek, wyślij bez obrazka
-        if resp.status_code >= 400 and "image" in embed:
-            del embed["image"]
-            resp2 = requests.post(WEBHOOK_URL, json={"embeds": [embed]})
-            print("Ponowna wysyłka bez obrazka:", resp2.status_code)
-
+        requests.post(WEBHOOK_URL, json={"embeds": [embed]})
         time.sleep(2)
 
     if nowe_id:
         with open(PLIK_HISTORIA, "a", encoding="utf-8") as f:
             for mid in nowe_id:
                 f.write(mid + "\n")
-    else:
-        print("Brak nowych modów do wysłania (usuń ostatnią linijkę z wyslane.txt, aby przetestować).")
 
 if __name__ == "__main__":
     sprawdz()
