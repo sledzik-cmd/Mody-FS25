@@ -25,20 +25,34 @@ def pobierz_wyslane():
     with open(PLIK_HISTORIA, "r", encoding="utf-8") as f:
         return set(line.strip() for line in f if line.strip())
 
-def najlepsze_zdjecie(src_kafelka, headers):
-    podstawowe = napraw_link(src_kafelka)
-    if not podstawowe:
-        return ""
-    # Próba pobrania dużego zrzutu ekranu z galerii moda zamiast małej ikony
-    if "icon_" in podstawowe:
-        duze = podstawowe.replace("icon_", "screenshot0_")
-        try:
-            test = requests.head(duze, headers=headers, timeout=5)
-            if test.status_code == 200:
-                return duze
-        except Exception:
-            pass
-    return podstawowe
+def znajdz_zdjecie(mod, pelny_link, headers):
+    # 1. Sprawdzamy wszystkie atrybuty obrazka na kafelku
+    for img in mod.select("img"):
+        for attr in ["data-src", "data-lazy", "data-original", "src"]:
+            val = img.get(attr, "")
+            if val and "data:image" not in val and "blank" not in val:
+                link = napraw_link(val)
+                if "icon_" in link:
+                    duzy = link.replace("icon_", "screenshot0_")
+                    try:
+                        if requests.head(duzy, headers=headers, timeout=4).status_code == 200:
+                            return duzy
+                    except Exception:
+                        pass
+                return link
+
+    # 2. Jeśli kafelek nie miał obrazka w HTML, wchodzimy na stronę moda po zdjęcie z galerii
+    try:
+        r = requests.get(pelny_link, headers=headers, timeout=12)
+        soup = BeautifulSoup(r.text, "html.parser")
+        for img in soup.select(".mod-gallery img, .slick-slide img, .fancybox img, img"):
+            for attr in ["data-src", "src"]:
+                val = img.get(attr, "")
+                if val and ("screenshot" in val or "icon_" in val or "fs25" in val.lower()) and "logo" not in val.lower():
+                    return napraw_link(val)
+    except Exception:
+        pass
+    return ""
 
 def sprawdz():
     wyslane = pobierz_wyslane()
@@ -56,7 +70,6 @@ def sprawdz():
     for mod in reversed(mody):
         link_tag = mod.select_one("a[href*='mod_id=']") or mod.select_one("a")
         tytul_tag = mod.select_one("h4")
-        img_tag = mod.select_one("img")
 
         if not link_tag or not tytul_tag:
             continue
@@ -74,18 +87,14 @@ def sprawdz():
         pelny_link = napraw_link(href)
         tytul = tytul_tag.text.strip()
         
-        # Czysta nazwa autora z kafelka
         autor = "Nieznany"
         p_tag = tytul_tag.find_next("p")
         if p_tag:
             tekst_p = p_tag.get_text(" ", strip=True)
             autor = tekst_p.split("Autor:", 1)[1].strip() if "Autor:" in tekst_p else tekst_p
 
-        # Ładne zdjęcie (duży screen jeśli istnieje, w przeciwnym razie pewny obrazek z kafelka)
-        zdjecie = ""
-        if img_tag:
-            src = img_tag.get("data-src") or img_tag.get("src") or ""
-            zdjecie = najlepsze_zdjecie(src, headers)
+        zdjecie = znajdz_zdjecie(mod, pelny_link, headers)
+        print("Znalezione zdjęcie:", zdjecie)
 
         embed = {
             "title": f"🚜 Nowy mod FS25: {tytul}",
