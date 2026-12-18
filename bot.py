@@ -33,6 +33,7 @@ def sprawdz():
     
     mody = soup.select(".mod-item")
     nowe_id = []
+    juz_pingowano = False
 
     for mod in reversed(mody):
         link_tag = mod.select_one("a[href*='mod_id=']") or mod.select_one("a")
@@ -59,26 +60,22 @@ def sprawdz():
             tekst_p = p_tag.get_text(" ", strip=True)
             autor = tekst_p.split("Autor:", 1)[1].strip() if "Autor:" in tekst_p else tekst_p
 
-        # Pobieramy podstronę moda i wyciągamy dokładny adres obrazka (z modHub/storage/...)
         r_mod = sesja.get(pelny_link, timeout=15)
         wszystkie = re.findall(r'https?://[^"\'\s<>]+?modHub/storage/[^"\'\s<>]+?\.(?:jpg|jpeg|png|webp)', r_mod.text, re.IGNORECASE)
         
         plik_obrazka = None
         if wszystkie:
-            # Preferujemy duży zrzut ekranu (screenshot0), jeśli jest na liście, w przeciwnym razie pierwszy obrazek (iconBig)
             wybrany_url = wszystkie[0]
             for u in wszystkie:
                 if "screenshot0" in u.lower():
                     wybrany_url = u
                     break
-            
-            print("Pobieram obrazek:", wybrany_url)
             try:
                 img_resp = sesja.get(wybrany_url, timeout=10)
                 if img_resp.status_code == 200 and len(img_resp.content) > 1000:
                     plik_obrazka = img_resp.content
-            except Exception as e:
-                print("Błąd pobierania pliku:", e)
+            except Exception:
+                pass
 
         embed = {
             "title": f"🚜 Nowy mod FS25: {tytul}",
@@ -87,12 +84,21 @@ def sprawdz():
             "fields": [{"name": "Autor", "value": autor, "inline": True}]
         }
 
+        tresc_pingu = "<@&1583570098906734776> Nowe mody na ModHubie!" if not juz_pingowano else ""
+        juz_pingowano = True
+
+        dane_wiadomosci = {
+            "content": tresc_pingu,
+            "allowed_mentions": {"parse": ["roles"]},
+            "embeds": [embed]
+        }
+
         if plik_obrazka:
             embed["image"] = {"url": "attachment://mod.jpg"}
             files = {"file": ("mod.jpg", plik_obrazka, "image/jpeg")}
-            requests.post(WEBHOOK_URL, data={"payload_json": json.dumps({"embeds": [embed]})}, files=files)
+            requests.post(WEBHOOK_URL, data={"payload_json": json.dumps(dane_wiadomosci)}, files=files)
         else:
-            requests.post(WEBHOOK_URL, json={"embeds": [embed]})
+            requests.post(WEBHOOK_URL, json=dane_wiadomosci)
 
         time.sleep(2)
 
